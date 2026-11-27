@@ -272,8 +272,8 @@ def usage_line(record):
             f'(raciocínio {record["thinking_tokens"]})' + (f', equivalente API US$ {cost:.3f}' if cost is not None else ''))
 
 
-def build_prompt(block, context, number=lambda c: c.id):
-    parts = []
+def build_prompt(block, context, number=lambda c: c.id, note=None):
+    parts = [note] if note else []
     if context:
         parts.append('CONTEXTO')
         for cue, pt in context:
@@ -341,6 +341,25 @@ def parse_response(text, ids, truncated=False):
         problems.append('resposta descartada: os IDs não batem com o bloco, e uma legenda fora do lugar desloca as seguintes')
         return {}, problems
     return found, problems
+
+
+def retry_note(text, ids):
+    """Aviso para a nova tentativa de um bloco descartado, com os números do prompt.
+
+    No s02e05, em 2026-11-27, o Sonnet juntou numa legenda só uma frase que ocupava duas e
+    deixou a outra vazia ("99?" sem texto) ou sem linha. Reenviado sem aviso, o mesmo bloco
+    errou igual, e 100 legendas ficaram sem tradução. Não dá para aproveitar a resposta: o
+    deslocamento pode começar antes do número que falta (no bloco 806-950, três antes).
+    """
+    with_text = [int(m[1]) for line in text.splitlines()
+                 if (m := re.fullmatch(r'(\d+)\??(?:\t| +)(.+)', line.strip())) and any(expand(m[2]))]
+    missing = [i for i in ids if i not in with_text]
+    rule = ('Uma frase que ocupa várias legendas deve ser dividida entre elas: cada número precisa '
+            'do seu próprio texto, na ordem, sem juntar duas legendas numa só nem deixar número vazio.')
+    if missing:
+        shown = ', '.join(map(str, missing[:10])) + (' e outros' if len(missing) > 10 else '')
+        return f'ATENÇÃO: na tentativa anterior faltou texto para {shown}. {rule}'
+    return f'ATENÇÃO: na tentativa anterior os números saíram fora da ordem ou repetidos. {rule}'
 
 
 # Filho em andamento. O SIGTERM passa por aqui para um `claude` não seguir sozinho gastando limite.
@@ -591,8 +610,8 @@ def model_swapped(model, used):
     return not any(model in name for name in used) or any(model not in name and 'haiku' not in name for name in used)
 
 
-def translate_block(block, context, model, effort, store, number):
-    return ask(build_prompt(block, context, number), block, model, effort, store, SYSTEM_PROMPT, number)
+def translate_block(block, context, model, effort, store, number, note=None):
+    return ask(build_prompt(block, context, number, note), block, model, effort, store, SYSTEM_PROMPT, number)
 
 
 def ask(prompt, block, model, effort, store, system, number=lambda c: c.id):
@@ -640,7 +659,7 @@ def ask(prompt, block, model, effort, store, system, number=lambda c: c.id):
         for c in block:
             store.put(c.id, None, ['recusa'])
         store.save()
-        return record, ['recusa no bloco inteiro']
+        return record, ['recusa no bloco inteiro'], None
 
     # Os problemas citam o número do prompt; o cache e o aviso de faltantes, o ID do SRT.
     truncated = provider == 'claude' and data.get('stop_reason') == 'max_tokens'
@@ -653,7 +672,9 @@ def ask(prompt, block, model, effort, store, system, number=lambda c: c.id):
     missing = [c.id for c in block if number(c) not in found]
     if found and missing:
         problems.append(f'sem tradução: {missing}')
-    return record, problems
+    # Cortada por max_tokens volta só com o que faltou, e a numeração muda: aí não há aviso.
+    note = retry_note(result_text, [number(c) for c in block]) if not found and not truncated else None
+    return record, problems, note
 
 
 def read_source(video):
@@ -719,14 +740,16 @@ def cmd_run(args):
             print(f'[dry-run] {block[0].id}-{block[-1].id}: {len(block)} legendas, {len(prompt)} caracteres de prompt, {len(SYSTEM_PROMPT)} de sistema')
             continue
         # Resposta descartada ou cortada volta uma vez, só com o que ficou sem tradução, para
-        # o SRT sair na mesma rodada. Recusa não volta: fica em cache com o sinal.
+        # o SRT sair na mesma rodada. Recusa não volta: fica em cache com o sinal. Descartada
+        # volta com um aviso do que deu errado: sem ele, o s02e05 errou duas vezes igual.
+        note = None
         for attempt in range(1 + RETRIES):
             context = context_of(block)
             number = numbering([c for c, _ in context], block)
             again = ' (nova tentativa)' if attempt else ''
             print(f'Traduzindo: bloco {n} de {len(blocks)}{again}, legendas {block[0].id}-{block[-1].id}')
             try:
-                record, problems = translate_block(block, context, model, args.effort, store, number)
+                record, problems, note = translate_block(block, context, model, args.effort, store, number, note)
             except ModelError as e:
                 # Erro do provedor não tem nova tentativa automática: pode ser o limite do plano.
                 print(f'Parado no bloco {block[0].id}-{block[-1].id}: {e}', file=sys.stderr)
@@ -791,7 +814,7 @@ def cmd_review(args):
             print(f'[dry-run] {len(block)} para revisar, {len(context)} de contexto, {len(prompt)} caracteres de prompt, {len(REVIEW_PROMPT)} de sistema')
             continue
         try:
-            record, problems = ask(prompt, block, review.model, review.effort, review, REVIEW_PROMPT)
+            record, problems, _ = ask(prompt, block, review.model, review.effort, review, REVIEW_PROMPT)
         except ModelError as e:
             print(f'Parado na revisão de {block[0].id}-{block[-1].id}: {e}', file=sys.stderr)
             failed = True

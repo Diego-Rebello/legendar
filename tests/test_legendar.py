@@ -508,10 +508,29 @@ class Pipeline(Base):
         with contextlib.redirect_stdout(out):
             prompts = self.run_cmd([shifted, good])
         self.assertEqual(len(prompts), 2)
-        self.assertEqual(prompts[0], prompts[1], 'o bloco volta inteiro, com o mesmo contexto')
+        self.assertEqual(prompts[1].split('\n', 1)[1], prompts[0], 'o bloco volta inteiro, com o mesmo contexto e um aviso')
         self.assertIn('Traduzindo: bloco 1 de 1 (nova tentativa), legendas 2-4\n', out.getvalue())
         out = lg.parse_srt(self.dir / 'video.pt-BR.srt')
         self.assertEqual([c.lines for c in out], [['Olá'], ['<i>Devemos 32.</i>'], ['<i>Cante.</i>']])
+
+    def test_discarded_block_comes_back_with_a_note(self):
+        # Como o s02e05: o modelo juntou duas legendas de uma frase e deixou uma vazia.
+        merged = response('1\tOlá, devemos 32.\n2?\t\n3\t<i>Cante.</i>')
+        good = response('1\tOlá\n2\t<i>Devemos 32.</i>\n3\t<i>Cante.</i>')
+        prompts = self.run_cmd([merged, good])
+        self.assertTrue(prompts[1].startswith('ATENÇÃO: na tentativa anterior faltou texto para 2. '), prompts[1])
+        self.assertEqual(prompts[1].split('\n', 1)[1], prompts[0], 'o resto do prompt não muda')
+        self.assertTrue((self.dir / 'video.pt-BR.srt').exists())
+
+    def test_retry_note(self):
+        self.assertIn('faltou texto para 2.', lg.retry_note('1\tum dois\n3\ttrês', [1, 2, 3]))
+        self.assertIn('faltou texto para 3.', lg.retry_note('1\tum\n2\tdois\n3?\t|', [1, 2, 3]))
+        self.assertIn('fora da ordem', lg.retry_note('2\tdois\n1\tum', [1, 2]))
+        self.assertIn('1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e outros.', lg.retry_note('', list(range(1, 20))))
+
+    def test_truncated_retry_has_no_note(self):
+        prompts = self.run_cmd([response('1\tOlá\n2\t<i>Dev', stop='max_tokens'), response('2\t<i>Devemos 32.</i>\n3\t<i>Cante.</i>')])
+        self.assertNotIn('ATENÇÃO', prompts[1])
 
     def test_retry_resends_only_what_is_missing(self):
         prompts = self.run_cmd([response('1\tOlá\n2\t<i>Dev', stop='max_tokens'), response('2\t<i>Devemos 32.</i>\n3\t<i>Cante.</i>')])
