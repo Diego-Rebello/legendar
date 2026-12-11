@@ -14,7 +14,7 @@ aqui, antes do modelo.
 Mínimo do piloto: glossário, Opus e --embed ainda não existem. A revisão fica em cache
 própria e ainda não entra no SRT final de `run`.
 """
-import argparse, datetime, difflib, hashlib, json, os, random, re, secrets, signal, statistics, subprocess, sys, tempfile, time
+import argparse, datetime, difflib, hashlib, json, math, os, random, re, secrets, signal, statistics, subprocess, sys, tempfile, time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +30,11 @@ MAX_CPS = 22  # escolhido sem medir, ver CLAUDE.md
 # por cps já passavam de 22 no original, e encurtar além do inglês perde sentido.
 CPS_OVER_SOURCE = 1.1
 MIN_CHARS_FOR_CPS = 15
+# Tradução deslocada com os IDs certos (ver `shifted`): soma da vantagem do vizinho, em pelo
+# menos SHIFT_RUN legendas seguidas. Nos 6 episódios da 2ª temporada, o maior ruído deu 4,6, e
+# os deslocamentos reais deram 10 (6 legendas), 75 e 116.
+SHIFT_RUN = 4
+SHIFT_SCORE = 8
 SAMPLE_SEED = 20261102
 PROVIDERS = ('claude', 'agy')
 DEFAULT_MODEL = {'claude': 'sonnet', 'agy': 'gemini-4-hydrogen'}
@@ -67,6 +72,10 @@ SPEAKER_LABEL = re.compile(r"(^|\|)((?:\s|-|<i>)*)(?:[A-Z][A-Z0-9 #.'-]+)?:(?=\s
 # década ("mid-20s"). No s02e04, eram as 4 sinalizadas por número perdido. Ano com apóstrofo
 # ('75 vira 1975) é tratado em validate.
 CONVERTED_NUMBER = re.compile(r'\d+(?:[ -]?(?:feet|foot|ft|inch(?:es)?|yards?|miles?|pounds?|lbs?|ounces?|degrees|mph)\b|s\b)', re.I)
+
+# Palavra com maiúscula fora do começo da frase: quase sempre nome, que a tradução mantém.
+PROPER_NAME = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]{2,}")
+NOT_NAMES = {'The', 'You', 'And', 'But', 'What', 'Oh', 'Yeah', 'Okay', 'Hey', 'Mr', 'Mrs', 'God'}
 
 SYSTEM_PROMPT = """\
 Você traduz legendas de séries do inglês para o português do Brasil.
@@ -242,6 +251,63 @@ def review_flags(cue, entry):
     return flags
 
 
+def likeness(en, pt):
+    """Quanto a tradução parece ser desta legenda, pelo que sobrevive à tradução: pontuação,
+    reticências, travessão, itálico, números, nomes e tamanho. Não diz se está boa, só serve
+    para comparar com a legenda vizinha."""
+    a, b = ' '.join(plain(en)).strip(), ' '.join(plain(pt)).strip()
+    marks = [
+        lambda t, _: '?' in t,
+        lambda t, _: '!' in t,
+        lambda t, _: bool(re.search(r'(\.\.\.|…|--|—)\W*$', t)),
+        lambda t, _: bool(re.match(r'\W*(\.\.\.|…)', t)),
+        lambda _, l: sum(1 for x in plain(l) if re.match(r'-(?!-)', x.strip())),
+        lambda _, l: '<i>' in ' '.join(l),
+    ]
+    score = sum(1 if m(a, en) == m(b, pt) else -1 for m in marks)
+    na, nb = set(re.findall(r'\d+', a)), set(re.findall(r'\d+', b))
+    if na or nb:
+        score += 2 if na & nb else -1
+    if names := set(PROPER_NAME.findall(a)) - NOT_NAMES:
+        score += 2 if any(x in b for x in names) else -1
+    # Em português o texto sai em média um pouco maior.
+    return score - min(abs(math.log((len(b) + 5) / (len(a) + 5)) - 0.05) * 3, 3)
+
+
+def shifted(cues, pts):
+    """Trechos em que a tradução combina mais com a legenda vizinha do que com a própria.
+
+    Devolve (início, fim, tipo) em posições de `cues`. No s02e06, em 2026-12-04, o Sonnet juntou
+    duas legendas e, 43 legendas depois, repetiu uma tradução para voltar a alinhar: os IDs
+    bateram, o bloco passou e o SRT ficou dois minutos à frente da fala. No s02e05, a mesma
+    coisa numa legenda só. O tipo é 'seguinte' (texto adiantado), 'anterior' (atrasado) ou
+    'repetida' (a mesma tradução longa em duas legendas seguidas de inglês diferente).
+    """
+    found = []
+    for kind, step in (('seguinte', 1), ('anterior', -1)):
+        # Kadane: a maior soma contígua da vantagem do vizinho, recomeçando quando fica negativa.
+        total, start, peak = 0, 0, None
+        for i in range(len(cues) + 1):
+            j = i + step
+            if i < len(cues) and 0 <= j < len(cues):
+                gain = likeness(cues[j].lines, pts[i]) - likeness(cues[i].lines, pts[i])
+            else:
+                gain = -math.inf
+            if total + gain <= 0:
+                if peak:
+                    found.append((start, peak[1], kind))
+                total, start, peak = 0, i + 1, None
+                continue
+            total += gain
+            if total >= SHIFT_SCORE and i - start + 1 >= SHIFT_RUN and (not peak or total > peak[0]):
+                peak = (total, i)
+    for i in range(len(cues) - 1):
+        if (pts[i] == pts[i + 1] and cues[i].lines != cues[i + 1].lines
+                and len(compact(plain(pts[i]))) > MIN_CHARS_FOR_CPS):
+            found.append((i, i + 1, 'repetida'))
+    return sorted(found)
+
+
 def numbering(context, block):
     """Número de cada legenda no prompt: 1, 2, 3... pelo contexto e depois pelo bloco.
 
@@ -354,12 +420,23 @@ def retry_note(text, ids):
     with_text = [int(m[1]) for line in text.splitlines()
                  if (m := re.fullmatch(r'(\d+)\??(?:\t| +)(.+)', line.strip())) and any(expand(m[2]))]
     missing = [i for i in ids if i not in with_text]
-    rule = ('Uma frase que ocupa várias legendas deve ser dividida entre elas: cada número precisa '
-            'do seu próprio texto, na ordem, sem juntar duas legendas numa só nem deixar número vazio.')
     if missing:
         shown = ', '.join(map(str, missing[:10])) + (' e outros' if len(missing) > 10 else '')
-        return f'ATENÇÃO: na tentativa anterior faltou texto para {shown}. {rule}'
-    return f'ATENÇÃO: na tentativa anterior os números saíram fora da ordem ou repetidos. {rule}'
+        return f'ATENÇÃO: na tentativa anterior faltou texto para {shown}. {SPLIT_RULE}'
+    return f'ATENÇÃO: na tentativa anterior os números saíram fora da ordem ou repetidos. {SPLIT_RULE}'
+
+
+SPLIT_RULE = ('Uma frase que ocupa várias legendas deve ser dividida entre elas: cada número precisa '
+              'do seu próprio texto, na ordem, sem juntar duas legendas numa só nem deixar número vazio.')
+
+
+def shift_note(first, last, kind):
+    """Aviso para a nova tentativa de um bloco com tradução deslocada, com os números do prompt."""
+    if kind == 'repetida':
+        what = f'{first} e {last} ficaram com a mesma tradução'
+    else:
+        what = f'de {first} a {last}, cada número ficou com a tradução da legenda {kind}'
+    return f'ATENÇÃO: na tentativa anterior, {what}. {SPLIT_RULE}'
 
 
 # Filho em andamento. O SIGTERM passa por aqui para um `claude` não seguir sozinho gastando limite.
@@ -664,6 +741,17 @@ def ask(prompt, block, model, effort, store, system, number=lambda c: c.id):
     # Os problemas citam o número do prompt; o cache e o aviso de faltantes, o ID do SRT.
     truncated = provider == 'claude' and data.get('stop_reason') == 'max_tokens'
     found, problems = parse_response(result_text, [number(c) for c in block], truncated)
+    note = None
+    answered = [c for c in block if number(c) in found]
+    if shifts := shifted(answered, [found[number(c)][0] for c in answered]):
+        # Com os IDs certos, o começo detectado pode vir depois do real (no s02e02, 30 legendas
+        # depois): nada do bloco é aproveitado.
+        for a, b, kind in shifts:
+            problems.append(f'tradução deslocada, {kind}: {number(answered[a])}-{number(answered[b])}')
+        problems.append('resposta descartada: os IDs batem, mas o texto não está na legenda certa')
+        a, b, kind = shifts[0]
+        note = shift_note(number(answered[a]), number(answered[b]), kind)
+        found = {}
     for c in block:
         if number(c) in found:
             lines, doubt = found[number(c)]
@@ -673,8 +761,32 @@ def ask(prompt, block, model, effort, store, system, number=lambda c: c.id):
     if found and missing:
         problems.append(f'sem tradução: {missing}')
     # Cortada por max_tokens volta só com o que faltou, e a numeração muda: aí não há aviso.
-    note = retry_note(result_text, [number(c) for c in block]) if not found and not truncated else None
+    if not note and not found and not truncated:
+        note = retry_note(result_text, [number(c) for c in block])
     return record, problems, note
+
+
+def drop_shifted(cues, store):
+    """Tira do cache (só da memória) as traduções deslocadas, para voltarem ao modelo.
+
+    Cobre o que entrou antes desta validação, como o s02e06 de 2026-12-04. Sai o bloco inteiro
+    da chamada que gravou o trecho, porque o deslocamento pode começar antes do detectado.
+    Devolve os intervalos de IDs tirados.
+    """
+    cached = [c for c in cues if (store.get(c.id) or {}).get('pt') is not None]
+    calls = store.usage()
+    ranges = []
+    for a, b, _ in shifted(cached, [store.get(c.id)['pt'] for c in cached]):
+        first, last = cached[a].id, cached[b].id
+        call = next((r for r in reversed(calls) if r['first'] <= first <= r['last']), None)
+        lo, hi = (min(call['first'], first), max(call['last'], last)) if call else (first, last)
+        if not any(x <= lo and hi <= y for x, y in ranges):
+            ranges.append((lo, hi))
+    for lo, hi in ranges:
+        for c in cached:
+            if lo <= c.id <= hi:
+                store.entries.pop(str(c.id), None)
+    return ranges
 
 
 def read_source(video):
@@ -700,6 +812,10 @@ def cmd_run(args):
     original = parse_srt(read_source(video))
     cues = speech_cues(original)
     store = Store(cues, model, args.effort, provider=provider)
+    # Só na memória: o cache em disco muda quando o trecho for traduzido de novo, e o --dry-run
+    # do app não apaga nada.
+    for lo, hi in drop_shifted(cues, store):
+        print(f'Tradução deslocada no cache: legendas {lo}-{hi} voltam ao modelo')
 
     def known(c):
         entry = store.get(c.id)

@@ -555,6 +555,71 @@ class Pipeline(Base):
         self.assertEqual(lg.Store(lg.speech_cues(lg.parse_srt(self.srt)), 'haiku', 'high').entries, {})
 
 
+EN = ['Where is Vicky?', '<i>We owe 32 dollars.</i>', '- Run! | - Now!', 'I was going to...',
+      '...tell you, Harry.', 'Is it 1999?', 'Fine.', '<i>Look at that.</i>']
+PT = ['Cadê a Vicky?', '<i>Devemos 32 dólares.</i>', '- Corre! | - Já!', 'Eu ia...',
+      '...te contar, Harry.', 'É 1999?', 'Tá.', '<i>Olha isso.</i>']
+# Como o s02e06: cada legenda com o texto da seguinte, e a última repetida para fechar a conta.
+AHEAD = PT[1:] + PT[-1:]
+
+
+def tsv(texts):
+    return '\n'.join(f'{n}\t{t}' for n, t in enumerate(texts, 1))
+
+
+class Shift(Base):
+    def setUp(self):
+        super().setUp()
+        self.srt.write_text('\n'.join(f'{n}\n00:00:{2 * n:02},000 --> 00:00:{2 * n + 1:02},000\n{t.replace(" | ", chr(10))}\n'
+                                      for n, t in enumerate(EN, 1)), encoding='utf-8')
+        self.cues = lg.speech_cues(lg.parse_srt(self.srt))
+
+    def test_text_one_cue_ahead_or_behind(self):
+        lines = lambda texts: [lg.expand(t) for t in texts]
+        self.assertEqual(lg.shifted(self.cues, lines(PT)), [])
+        self.assertEqual(lg.shifted(self.cues, lines(AHEAD)), [(0, 6, 'seguinte')])
+        self.assertEqual(lg.shifted(self.cues, lines(PT[:1] + PT[:-1])), [(1, 7, 'anterior')])
+
+    def test_repeated_long_translation(self):
+        # Como o s02e05: a 233 juntou duas falas, e a 234 ficou com a tradução da 235.
+        cues = [cue(['Think you can keep this']), cue(['strictly about the Code?']), cue(["I'll make sure of it."])]
+        pts = [['Acham que dá para manter isso no Código?'], ['Vou garantir que sim.'], ['Vou garantir que sim.']]
+        self.assertEqual(lg.shifted(cues, pts), [(1, 2, 'repetida')])
+        self.assertEqual(lg.shifted([cue(['No.']), cue(['Nope.'])], [['Não.'], ['Não.']]), [], 'curta pode repetir')
+        self.assertEqual(lg.shifted([cue(['Good times.']), cue(['Good times.'])], [['Bons tempos.']] * 2), [])
+
+    def test_block_with_right_ids_but_shifted_text_is_resent_with_a_note(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            prompts = self.run_cmd([response(tsv(AHEAD)), response(tsv(PT))])
+        self.assertIn('  tradução deslocada, seguinte: 1-7\n', out.getvalue())
+        self.assertTrue(prompts[1].startswith('ATENÇÃO: na tentativa anterior, de 1 a 7, cada número ficou com a tradução da legenda seguinte. '), prompts[1])
+        self.assertEqual(prompts[1].split('\n', 1)[1], prompts[0])
+        self.assertEqual([lg.compact(c.lines) for c in lg.parse_srt(self.dir / 'video.pt-BR.srt')], PT)
+
+    def test_shifted_twice_stays_out_of_cache(self):
+        self.run_cmd([response(tsv(AHEAD))] * 2)
+        self.assertFalse((self.dir / 'video.pt-BR.srt').exists())
+        self.assertEqual(lg.Store(self.cues, 'haiku', 'high').entries, {})
+
+    def test_shifted_cache_goes_back_to_the_model(self):
+        store = lg.Store(self.cues, 'haiku', 'high')
+        for c, t in zip(self.cues, AHEAD):
+            store.put(c.id, lg.expand(t))
+        store.save()
+        store.log_usage({'provider': 'claude', 'model': 'haiku', 'effort': 'high', 'prompt': lg.PROMPT_ID, 'first': 1, 'last': 8})
+        saved = store.path.read_text(encoding='utf-8')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_cmd([], dry_run=True), [])
+        self.assertIn('Tradução deslocada no cache: legendas 1-8 voltam ao modelo\n', out.getvalue())
+        self.assertIn('0 em cache, 8 pendentes', out.getvalue())
+        self.assertEqual(store.path.read_text(encoding='utf-8'), saved, 'o --dry-run não mexe no cache')
+        prompts = self.run_cmd([response(tsv(PT))])
+        self.assertNotIn('=>', prompts[0])
+        self.assertEqual([lg.compact(c.lines) for c in lg.parse_srt(self.dir / 'video.pt-BR.srt')], PT)
+
+
 class Children(Base):
     def setUp(self):
         super().setUp()
