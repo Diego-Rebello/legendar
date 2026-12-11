@@ -29,7 +29,7 @@ Sinais para revisão: falha de validação, velocidade de leitura acima do limit
 
 `gui/Legendar.swift`, compilado com `gui/build.sh`, gera `Legendar.app` na raiz (fora do git). Usa SwiftUI puro: só com as Command Line Tools, `@State` não compila por falta do plugin de macro, então o estado fica em `ObservableObject`.
 
-- Arrastar o MKV faz um `--dry-run`, sem modelo. Só o clique em Traduzir gasta limite.
+- Arrastar o MKV, ou escolher clicando na área ou com ⌘O, faz um `--dry-run`, sem modelo. Só o clique em Traduzir gasta limite.
 - O app só chama `legendar.py run`, sem lógica própria de legenda. Ele lê as linhas `Extraindo:`, `Trilha`, `Blocos nesta rodada:`, `Progresso:`, `Recusadas:`, `Saída já existe:`, `Traduzindo:`, `Bloco` e `Gerado`, travadas em `test_output_lines_read_by_the_app`.
 - Cancelar só manda SIGTERM ao Python: é `legendar.py` que encerra o `claude` ou o `mkvextract` em andamento.
 - Recusa fica em cache sem tradução e não conta como pronta. Só volta ao modelo com `--retry-refused`, no app o botão Tentar as recusadas, que só aparece quando não há mais blocos inéditos.

@@ -6,6 +6,8 @@
 	<string>Legendar</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.legendar</string>
+	<key>CFBundleIconFile</key>
+	<string>Legendar</string>
 	<key>CFBundleName</key>
 	<string>Legendar</string>
 	<key>CFBundlePackageType</key>

@@ -1,6 +1,7 @@
-// Janela para arrastar um MKV. Toda a lógica fica em scripts/legendar.py.
+// Janela para arrastar ou escolher um MKV. Toda a lógica fica em scripts/legendar.py.
 // Compilar com gui/build.sh.
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Backend: String, CaseIterable, Identifiable {
     case claude
@@ -114,6 +115,21 @@ final class Job: ObservableObject {
         video = urls[0]
         check()
         return true
+    }
+
+    // Mesmo caminho do arrastar. Sem pasta definida, o painel abre na última que foi usada.
+    func choose() {
+        guard !busy else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Escolher o MKV"
+        panel.prompt = "Escolher"
+        panel.allowedContentTypes = [UTType(filenameExtension: "mkv") ?? .movie]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = video?.deletingLastPathComponent()
+        if panel.runModal() == .OK, let url = panel.url {
+            _ = receive([url])
+        }
     }
 
     func check() {
@@ -356,10 +372,15 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .padding(.horizontal)
+                Text(job.video == nil ? "ou clique para escolher o arquivo" : "Clique ou arraste outro para trocar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(height: 110)
         .contentShape(Rectangle())
+        .onTapGesture { job.choose() }
+        .help("Escolher o MKV (⌘O)")
         .dropDestination(for: URL.self) { urls, _ in job.receive(urls) } isTargeted: { job.dropTargeted = $0 }
     }
 
@@ -439,6 +460,16 @@ struct ContentView: View {
     }
 }
 
+struct OpenCommand: View {
+    @ObservedObject var job = Job.shared
+
+    var body: some View {
+        Button("Abrir MKV…") { job.choose() }
+            .keyboardShortcut("o")
+            .disabled(job.busy)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) { Job.shared.cancel() }
@@ -450,5 +481,6 @@ struct LegendarApp: App {
 
     var body: some Scene {
         Window("Legendar", id: "main") { ContentView() }
+            .commands { CommandGroup(replacing: .newItem) { OpenCommand() } }
     }
 }

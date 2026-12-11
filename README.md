@@ -24,7 +24,7 @@ gui/build.sh
 open Legendar.app
 ```
 
-Escolha a conta no topo da janela (**Claude (Sonnet)** ou **Google (Gemini 4 Hydrogen)**) e arraste o MKV. Isso só analisa o arquivo, sem gastar limite. A tradução começa quando você clica em **Traduzir**.
+Escolha a conta no topo da janela (**Claude (Sonnet)** ou **Google (Gemini 4 Hydrogen)**) e arraste o MKV para a janela, ou clique nela (ou use ⌘O) para escolher o arquivo. Isso só analisa o arquivo, sem gastar limite. A tradução começa quando você clica em **Traduzir**.
 
 O app guarda o caminho do projeto: se mover a pasta, rode `gui/build.sh` de novo.
 
