@@ -555,10 +555,10 @@ class Pipeline(Base):
         self.assertEqual(lg.Store(lg.speech_cues(lg.parse_srt(self.srt)), 'haiku', 'high').entries, {})
 
 
-EN = ['Where is Vicky?', '<i>We owe 32 dollars.</i>', '- Run! | - Now!', 'I was going to...',
-      '...tell you, Harry.', 'Is it 1999?', 'Fine.', '<i>Look at that.</i>']
-PT = ['Cadê a Vicky?', '<i>Devemos 32 dólares.</i>', '- Corre! | - Já!', 'Eu ia...',
-      '...te contar, Harry.', 'É 1999?', 'Tá.', '<i>Olha isso.</i>']
+EN = ['Where is Marta?', '<i>We owe 32 dollars.</i>', '- Run! | - Now!', 'I was going to...',
+      '...tell you, Otto.', 'Is it 1999?', 'Fine.', '<i>Look at that.</i>']
+PT = ['Cadê a Marta?', '<i>Devemos 32 dólares.</i>', '- Corre! | - Já!', 'Eu ia...',
+      '...te contar, Otto.', 'É 1999?', 'Tá.', '<i>Olha isso.</i>']
 # Como o s02e06: cada legenda com o texto da seguinte, e a última repetida para fechar a conta.
 AHEAD = PT[1:] + PT[-1:]
 
@@ -581,9 +581,9 @@ class Shift(Base):
         self.assertEqual(lg.shifted(self.cues, lines(PT[:1] + PT[:-1])), [(1, 7, 'anterior')])
 
     def test_repeated_long_translation(self):
-        # Como o s02e05: a 233 juntou duas falas, e a 234 ficou com a tradução da 235.
-        cues = [cue(['Think you can keep this']), cue(['strictly about the Code?']), cue(["I'll make sure of it."])]
-        pts = [['Acham que dá para manter isso no Código?'], ['Vou garantir que sim.'], ['Vou garantir que sim.']]
+        # Como o s02e05: a primeira juntou duas falas, e a segunda ficou com a tradução da terceira.
+        cues = [cue(['Do you think the boat will be']), cue(['ready before the rain?']), cue(['We will paint it tonight.'])]
+        pts = [['Acha que o barco fica pronto antes da chuva?'], ['A gente pinta ele hoje à noite.'], ['A gente pinta ele hoje à noite.']]
         self.assertEqual(lg.shifted(cues, pts), [(1, 2, 'repetida')])
         self.assertEqual(lg.shifted([cue(['No.']), cue(['Nope.'])], [['Não.'], ['Não.']]), [], 'curta pode repetir')
         self.assertEqual(lg.shifted([cue(['Good times.']), cue(['Good times.'])], [['Bons tempos.']] * 2), [])
