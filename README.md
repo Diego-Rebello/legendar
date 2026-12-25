@@ -24,7 +24,7 @@ gui/build.sh
 open Legendar.app
 ```
 
-Escolha a conta no topo da janela (**Claude (Sonnet)** ou **Google (Gemini 4 Hydrogen)**) e arraste o MKV para a janela, ou clique nela (ou use ⌘O) para escolher o arquivo. Isso só analisa o arquivo, sem gastar limite. A tradução começa quando você clica em **Traduzir**.
+Escolha a conta no topo da janela (**Claude (Sonnet 5.6)** ou **Google (Gemini 4 Hydrogen)**) e arraste o MKV para a janela, ou clique nela (ou use ⌘O) para escolher o arquivo. Isso só analisa o arquivo, sem gastar limite. A tradução começa quando você clica em **Traduzir**.
 
 O app guarda o caminho do projeto: se mover a pasta, rode `gui/build.sh` de novo.
 
@@ -51,7 +51,7 @@ Se a saída já existir, ela é substituída.
 
 1. Extrai a legenda em inglês do MKV.
 2. Remove localmente tudo o que não é fala.
-3. Traduz com Sonnet em esforço médio, em blocos de cerca de 100 legendas, usando as 5 anteriores como contexto.
+3. Traduz com Sonnet 5.6 em esforço médio, em blocos de cerca de 100 legendas, usando as 5 anteriores como contexto.
 4. Valida o resultado e monta o SRT com os tempos originais.
 
 Cada legenda traduzida fica em cache em `.cache/`, então uma execução interrompida retoma de onde parou sem gastar de novo.

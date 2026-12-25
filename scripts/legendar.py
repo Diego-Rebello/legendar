@@ -37,7 +37,8 @@ SHIFT_RUN = 4
 SHIFT_SCORE = 8
 SAMPLE_SEED = 20261102
 PROVIDERS = ('claude', 'agy')
-DEFAULT_MODEL = {'claude': 'sonnet', 'agy': 'gemini-4-hydrogen'}
+# Versão fixa: o alias `sonnet` troca de modelo sozinho e o cache não registra a troca.
+DEFAULT_MODEL = {'claude': 'claude-sonnet-5-6', 'agy': 'gemini-4-hydrogen'}
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 MODEL_TIMEOUT = 900
 RETRIES = 1  # por bloco, na mesma rodada, quando a resposta não serve
@@ -1105,7 +1106,7 @@ def main():
     r = sub.add_parser('run')
     r.add_argument('input')
     r.add_argument('--provider', default='claude', choices=PROVIDERS, help='claude (padrão) ou agy (conta Google)')
-    r.add_argument('--model', default=None, help='padrão: sonnet no claude, gemini-4-hydrogen no agy')
+    r.add_argument('--model', default=None, help='padrão: claude-sonnet-5-6 no claude, gemini-4-hydrogen no agy')
     r.add_argument('--effort', required=True, choices=EFFORTS, help='sem padrão: o nível entra na chave do cache')
     r.add_argument('--from', dest='start', type=int, default=0, help='primeira legenda a traduzir')
     r.add_argument('--max-blocks', type=int, default=1, help='padrão 1: gastar limite é sempre explícito')

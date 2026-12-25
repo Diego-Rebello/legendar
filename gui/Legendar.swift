@@ -11,28 +11,28 @@ enum Backend: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .claude: return "Claude (Sonnet)"
+        case .claude: return "Claude (Sonnet 5.6)"
         case .agy: return "Google (Gemini 4 Hydrogen)"
         }
     }
 
     var modelName: String {
         switch self {
-        case .claude: return "Sonnet"
+        case .claude: return "Sonnet 5.6"
         case .agy: return "Gemini 4 Hydrogen"
         }
     }
 
     var cliArgs: [String] {
         switch self {
-        case .claude: return ["--provider", "claude", "--model", "sonnet", "--effort", "medium"]
+        case .claude: return ["--provider", "claude", "--model", "claude-sonnet-5-6", "--effort", "medium"]
         case .agy: return ["--provider", "agy", "--model", "gemini-4-hydrogen", "--effort", "medium"]
         }
     }
 
     var idleText: String {
         switch self {
-        case .claude: return "Sonnet em esforço médio, pela assinatura do Claude. Nada vai ao modelo antes da sua confirmação."
+        case .claude: return "Sonnet 5.6 em esforço médio, pela assinatura do Claude. Nada vai ao modelo antes da sua confirmação."
         case .agy: return "Gemini 4 Hydrogen em esforço médio, pela conta Google (agy). Nada vai ao modelo antes da sua confirmação."
         }
     }

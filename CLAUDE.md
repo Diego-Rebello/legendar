@@ -6,7 +6,7 @@ Gera legendas em pt-BR para vídeos MKV que só têm legenda em inglês. Uso pes
 
 - **Saída padrão:** `<nome do vídeo>.pt-BR.srt` ao lado do vídeo. O vídeo original nunca é alterado.
 - **`--embed` (opcional, ainda não implementado):** gera MKV novo com a trilha pt-BR. Só substitui o original depois de comparar as trilhas byte a byte, e manda o antigo para a Lixeira.
-- **Sem API paga.** Toda chamada de modelo usa `claude -p` (assinatura Claude, padrão: `sonnet:medium`) ou `agy -p` (conta Google via Antigravity CLI, padrão: `gemini-4-hydrogen:medium`, com `modelProvider: ""` e `useG1Credits: false`). Não usar SDK, Batch API nem chaves de API (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`).
+- **Sem API paga.** Toda chamada de modelo usa `claude -p` (assinatura Claude, padrão: `claude-sonnet-5-6:medium`) ou `agy -p` (conta Google via Antigravity CLI, padrão: `gemini-4-hydrogen:medium`, com `modelProvider: ""` e `useG1Credits: false`). Não usar SDK, Batch API nem chaves de API (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`).
 - **Etapas sem LLM ficam em script.** Só tradução, glossário e revisão consomem limite.
 - **A saída só leva fala.** Sem efeitos, sons, música, letras de música nem nome de quem fala. A remoção é local e acontece antes do modelo.
 
@@ -38,7 +38,7 @@ Sinais para revisão: falha de validação, velocidade de leitura acima do limit
 ## Chamada do modelo (testada em 2026-11-02)
 
 ```
-env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_EFFORT_LEVEL claude -p "<prompt>" --model sonnet --effort medium \
+env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_EFFORT_LEVEL claude -p "<prompt>" --model claude-sonnet-5-6 --effort medium \
   --tools "" --strict-mcp-config --setting-sources "" \
   --disable-slash-commands --no-session-persistence \
   --system-prompt "<instruções>" --output-format json
@@ -84,6 +84,25 @@ Haiku + Sonnet, revisando 27 legendas sinalizadas, detalhes em `pilot/<episodio>
 - Em 2026-11-10 o ♪ saiu do `SYSTEM_PROMPT` (o `PROMPT_ID` mudou de 70a6ccdc para d5b5f965). Os caches do piloto ficaram com o ID antigo: `review`, `compare` e `blind` sobre eles não acham mais a tradução, e um `run` novo nesses episódios traduz tudo de novo.
 
 Episódio inteiro com `sonnet:medium` (751 legendas, 8 chamadas): cerca de US$ 0,27 em equivalente API. Uma chamada gastou 4.075 tokens de raciocínio, e as outras sete, de 320 a 643. 75 legendas ficaram acima de 22 cps. O consumo do limite do plano ainda depende da leitura do `/usage`.
+
+## Troca de modelos (2026-12-25)
+
+O alias `sonnet` passou sozinho do Sonnet 5.5 para o 5.6 entre 18/12 e 25/12: o s02e09 já saiu com o 5.6. O cache guarda só o alias, e a versão real está em `models_used`, no `usage.jsonl`. Critério do usuário para trocar: custo igual ou menor, com qualidade igual ou melhor.
+
+Por decisão do usuário, o padrão agora é a versão fixa `claude-sonnet-5-6`, no script e no app: versão nova só entra depois de validada. Os episódios traduzidos antes estão no cache como `sonnet`, e um `run` com o padrão novo os traduz de novo. Para usar o cache antigo, passar `--model sonnet`.
+
+Blocos 1-3 do s02e09 (300 legendas), esforço médio, 45 legendas com nota às cegas pelo Opus, de 0 a 3. Material em `pilot/<episodio>/`:
+
+| | Nota | Equivalente API |
+|---|---|---|
+| Sonnet 5.5 | 2,78 | US$ 0,202 (4 chamadas, uma por descarte) |
+| Sonnet 5.6 | 2,91 | US$ 0,111 |
+| Gemini Hydrogen | 2,91 | US$ 0,242 |
+| Gemini Helium | 2,67 | US$ 0,174 |
+
+- Sonnet 5.6 aprovado: mesmo preço por token, e a diferença de nota cabe no acaso (IC 95% de -0,04 a 0,31). Nenhum descarte em 13 blocos, incluindo três em que o 5.5 tinha errado, mas é pouco para afirmar que desalinha menos (no 5.5, 7 de 78 blocos se repetiram).
+- Helium reprovado: 26% menos saída que o Hydrogen, com nota pior (IC 95% de -0,38 a -0,11), e deixou "New York" em inglês em 3 legendas. O padrão do `agy` continua `gemini-4-hydrogen`.
+- O custo fixo do `agy` foi de cerca de 12 mil tokens de entrada por chamada em 20/11 para cerca de 23 mil em 25/12, também no Hydrogen: vem do CLI, não do modelo.
 
 ## Lições da primeira execução
 
